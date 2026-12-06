@@ -34,7 +34,7 @@
   },
   "overrides": {
     "flatted": "^3.4.0",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.0",
     "sharp": "^0.35.5",
     "postcss": "^8.5.10",
     "esbuild": "^0.28.1",
