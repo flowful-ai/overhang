@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseParameters, setParameter } from "@/lib/parameters";
+import { keepRange, parseParameters, setParameter } from "@/lib/parameters";
 
 const SAMPLE = `import cadquery as cq
 import math
@@ -167,5 +167,64 @@ describe("setParameter", () => {
     const width = params.find(p => p.name === "width")!;
     expect(width.value).toBe(100);
     expect(width.comment).toBe("mm");
+  });
+});
+
+describe("keepRange", () => {
+  const rangeOf = (code: string) => parseParameters(code)[0];
+
+  it("does not run away while a slider is dragged", () => {
+    // Pointer held at 75% of the track: the value must stay at 75% of the
+    // initial range however many move events fire.
+    let range: ReturnType<typeof keepRange> = rangeOf("h = 22  # mm");
+    let value = 22;
+    for (let i = 0; i < 30; i++) {
+      value = range.min + (range.max - range.min) * 0.75;
+      range = keepRange(range, "h", value, false);
+    }
+    expect(value).toBe(33);
+    expect(range.max).toBe(44);
+  });
+
+  it("extends once a value is committed at the top of the range", () => {
+    const range = keepRange(rangeOf("h = 22"), "h", 44, true);
+    expect(range.max).toBe(88);
+  });
+
+  it("does not shrink when committed at zero", () => {
+    const range = rangeOf("h = 22");
+    expect(keepRange(range, "h", 0, true)).toBe(range);
+  });
+
+  it("re-infers for a value set outside the range elsewhere", () => {
+    expect(keepRange(rangeOf("h = 22"), "h", 100, false).max).toBe(200);
+  });
+
+  // SliderRow re-renders until keepRange returns its input: a value outside its
+  // own inferred range would loop forever.
+  it.each(["tilt_angle = -15", "z_offset = -0.5", "rows = 0", "rot = 400", "offset = -5"])(
+    "settles on a range that contains the value for %s",
+    (code) => {
+      const param = rangeOf(code);
+      expect(param.min).toBeLessThanOrEqual(param.value);
+      expect(param.max).toBeGreaterThanOrEqual(param.value);
+      expect(keepRange(param, param.name, param.value, false)).toBe(param);
+    },
+  );
+
+  it("extends when the last reachable slider step stops short of max", () => {
+    const range = rangeOf("width = 250");
+    const reachable = range.min + Math.floor((range.max - range.min) / range.step) * range.step;
+    expect(reachable).toBeLessThan(range.max);
+    expect(keepRange(range, "width", reachable, true).max).toBeGreaterThan(range.max);
+  });
+
+  it("keeps the negative side of a range committed at zero", () => {
+    expect(keepRange(rangeOf("offset = -5"), "offset", 0, true)).toMatchObject({ min: -15, max: 10 });
+  });
+
+  it("keeps a clearance's fine range when it is committed at zero", () => {
+    const range = rangeOf("tolerance = 0.2");
+    expect(keepRange(range, "tolerance", 0, true)).toBe(range);
   });
 });

@@ -44,12 +44,41 @@ function splitComment(comment: string): { unit: string; description: string } {
 const IMPORT_RE = /^\s*(import|from)\s+/;
 const BLANK_OR_COMMENT_RE = /^\s*(#.*)?$/;
 
-function inferRange(name: string, value: number): Pick<Parameter, "min" | "max" | "step" | "isInteger"> {
+export type ParameterRange = Pick<Parameter, "min" | "max" | "step" | "isInteger">;
+
+/**
+ * The range a slider keeps showing. inferRange scales with the value, so a
+ * slider that re-infers on every move runs away: a small drag turned 22 mm into
+ * 12400. Keep the range for as long as the value fits. Once the value is
+ * settled (committed) at an edge, extend the range past that edge, so repeated
+ * edits can still go further. Returns the same object when nothing changes.
+ */
+export function keepRange(range: ParameterRange, name: string, value: number, committed: boolean): ParameterRange {
+  if (value < range.min || value > range.max) return inferRange(name, value);
+  if (!committed) return range;
+  // Only the edge that was hit moves: a clearance parked at 0 keeps its 0..1.
+  // Within a step, not equal: a range input only reaches min + n * step, which
+  // can stop just short of max.
+  const next = inferRange(name, value);
+  const min = value < range.min + range.step ? Math.min(range.min, next.min) : range.min;
+  const max = value > range.max - range.step ? Math.max(range.max, next.max) : range.max;
+  if (min === range.min && max === range.max) return range;
+  // The finer step, so coming back to a small value stays precise.
+  return { ...range, min, max, step: Math.min(range.step, next.step) };
+}
+
+/** Slider range for a value. Always contains the value: keepRange relies on it to settle. */
+function inferRange(name: string, value: number): ParameterRange {
+  const range = inferRangeByName(name, value);
+  return { ...range, min: Math.min(range.min, value), max: Math.max(range.max, value) };
+}
+
+function inferRangeByName(name: string, value: number): ParameterRange {
   const lower = name.toLowerCase();
 
-  // Angles: 0-360 degrees
+  // Angles: a full turn, both ways when the value is negative
   if (/(^|_)(angle|deg|rot|rotation|tilt)($|_)/.test(lower) || lower.endsWith("_deg")) {
-    return { min: 0, max: 360, step: 1, isInteger: true };
+    return { min: value < 0 ? -360 : 0, max: 360, step: 1, isInteger: true };
   }
 
   // Integer counts
@@ -57,11 +86,9 @@ function inferRange(name: string, value: number): Pick<Parameter, "min" | "max" 
     return { min: 1, max: Math.max(50, Math.ceil(value * 3)), step: 1, isInteger: true };
   }
 
-  const absVal = Math.abs(value);
-
   // Small values (<1): typically clearances, tolerances
-  if (absVal < 1 && absVal > 0) {
-    return { min: 0, max: Math.max(1, absVal * 2), step: 0.01, isInteger: false };
+  if (value > 0 && value < 1) {
+    return { min: 0, max: Math.max(1, value * 2), step: 0.01, isInteger: false };
   }
 
   // Zero default: give a sensible range to drag into
@@ -71,7 +98,7 @@ function inferRange(name: string, value: number): Pick<Parameter, "min" | "max" 
 
   // Negative generic: range extends below zero so the current value is in-range
   if (value < 0) {
-    const rawStep = absVal / 100;
+    const rawStep = -value / 100;
     const step = roundStep(Math.max(rawStep, 0.01));
     return { min: Math.min(value * 2, value - 10), max: 0, step, isInteger: false };
   }

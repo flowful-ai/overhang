@@ -9,6 +9,7 @@ import {
   type AgentWorker,
 } from "../src/lib/agent-turn";
 import { sumReported } from "../src/lib/usage";
+import { MODELS } from "../src/lib/utils";
 import { webSearchProviderOptions } from "../src/lib/web-search";
 import { caseCostDecision, stepUsage, type CostDecision, type StepUsage } from "./cost";
 import { callCadWorker, pingCadWorker } from "../src/lib/cad-worker";
@@ -35,14 +36,14 @@ import {
 // Usage:
 //   npm run eval                                # all cases, default model
 //   npm run eval -- --case l-bracket            # one case
-//   npm run eval -- --model google/gemini-3-flash-preview --model anthropic/claude-sonnet-5
+//   npm run eval -- --model google/gemini-helium --model anthropic/claude-sonnet-5.6
 //                                               # model ids: MODELS in src/lib/utils.ts
 //   npm run eval -- --record                    # also write evals/fixtures/
 //   npm run eval -- --replay-worker             # recorded scripts -> live worker, no LLM cost
 //   npm run eval -- --web-search                # let the model search the web on the first step
 //                                               # (off by default so runs stay comparable)
 
-const DEFAULT_MODEL = "deepseek/deepseek-v4-flash";
+const DEFAULT_MODEL: (typeof MODELS)[number]["id"] = "openai/gpt-6-luna";
 // Default hard abort for the whole run. A full 8-case run on a flash-class
 // model is a few cents; hitting this cap means something is wrong (looping,
 // expensive model by mistake), not that the suite is expensive. Frontier

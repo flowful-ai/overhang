@@ -15,6 +15,10 @@ import { triggerBlobDownload, type WindowWithSavePicker } from "./download";
 import { postJson } from "./api";
 import { useDesignSession } from "./design-session";
 
+// Viewer width the open parameters panel covers on desktop: its left offset
+// (left-4) plus its width (sm:w-72).
+const PARAMS_PANEL_INSET_PX = 16 + 288;
+
 // The 3D viewer overlay: rendered model, parameters panel, snapshot button,
 // and the export menu (STL / 3MF / save-for-slicer). The export menu owns its
 // open state; dismissal (outside click and Escape) is handled locally by
@@ -185,7 +189,13 @@ export default function ViewerPane({
           {displayedStl ? (
             // frameKey: the camera re-frames for each new agent design, not
             // when a parameter edit re-renders the same one.
-            <ThreeDViewer key={viewerKey} ref={viewerRef} stlBase64={displayedStl} frameKey={currentCode} />
+            <ThreeDViewer
+              key={viewerKey}
+              ref={viewerRef}
+              stlBase64={displayedStl}
+              frameKey={currentCode}
+              insetLeft={isDesktop && hasParams && paramsExpanded ? PARAMS_PANEL_INSET_PX : 0}
+            />
           ) : (
             <div className="flex h-full w-full items-center justify-center bg-gray-50 dark:bg-gray-900 text-gray-400 dark:text-gray-400">
               {needsRerender ? restoreEmptyState : <p>Your 3D design will appear here</p>}
@@ -217,6 +227,8 @@ export default function ViewerPane({
           // of beside them, so expanding it never hides those controls.
           <div className="absolute top-16 left-4 sm:top-4 z-10">
             <ParametersPanel
+              // A new agent design starts with fresh slider ranges.
+              key={currentCode}
               code={workingCode}
               onCodeChange={setWorkingCode}
               onRerender={rerender}

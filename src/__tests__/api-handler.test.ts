@@ -66,17 +66,20 @@ describe("withRoute", () => {
   });
 
   it("answers a quiet 499, not a server fault, when the handler throws because the client disconnected", async () => {
+    const client = new AbortController();
     const POST = withRoute(
       { rateKey: `t-abort-${Math.random()}`, rateLimit: 5, schema },
       async (_input, { signal }) => {
         // What a worker call does when its signal fires (see callWorker).
-        await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
+        const aborted = new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
+        // Disconnect only once the handler is listening: a timer could fire first.
+        client.abort();
+        await aborted;
         throw Object.assign(new Error("CAD worker request aborted"), { httpStatus: 502 });
       },
     );
-    const client = new AbortController();
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const pending = POST(
+    const res = await POST(
       new Request("http://localhost/test", {
         method: "POST",
         headers: { "content-type": "application/json", "x-forwarded-for": "8.8.4.4" },
@@ -84,8 +87,6 @@ describe("withRoute", () => {
         signal: client.signal,
       }),
     );
-    setTimeout(() => client.abort(), 5);
-    const res = await pending;
     expect(res.status).toBe(499);
     expect(error).not.toHaveBeenCalled();
     error.mockRestore();

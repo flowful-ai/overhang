@@ -19,6 +19,7 @@ import { useDesignSession } from "./design-session";
 import { describeChatError, findRetryTarget } from "./chat-error";
 import { OMITTED_SNAPSHOT_TEXT } from "./strip-images";
 import { findSupersededAttempts } from "./tool-attempts";
+import { stripCitations } from "./strip-citations";
 
 // Starter prompts shown in the empty state. Kept in sync with the README's
 // example table so first-time users have a one-click way to see the product
@@ -59,7 +60,7 @@ const MarkdownPart = memo(function MarkdownPart({ text }: { text: string }) {
   return (
     <div className="text-sm text-gray-700 dark:text-gray-200 leading-relaxed">
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN_COMPONENTS}>
-        {text}
+        {stripCitations(text)}
       </ReactMarkdown>
     </div>
   );
@@ -140,7 +141,7 @@ const CodeSection = memo(function CodeSection({
   return (
     <div className="space-y-2">
       {isLive ? (
-        <div className="h-52 border rounded-lg overflow-hidden bg-[#1e1e1e]">
+        <div className="h-52 border border-gray-200 dark:border-gray-800 rounded-lg overflow-hidden bg-[#1e1e1e]">
           <CodeEditor code={editedCode} onChange={(val) => setEditedCode(val || "")} readOnly={false} />
         </div>
       ) : (

@@ -347,7 +347,7 @@ describe("per-turn system prompt", () => {
 
   it.each([
     ["the request has search off", LUNA, false],
-    ["the model has no search", "anthropic/claude-sonnet-5", true],
+    ["the model has no search", "anthropic/claude-sonnet-5.6", true],
   ])("tells the model not to cite unretrieved sources when %s", async (_label, modelId, webSearch) => {
     const system = await systemFor(modelId, webSearch);
     expect(system.startsWith(SYSTEM_PROMPT)).toBe(true);

@@ -3,16 +3,18 @@ import { projectEditedBasisOutput } from "@/lib/cad-worker-protocol";
 import { TOOL_NAME } from "./constants";
 import { stripStlFromMessages } from "./strip-stl";
 import { stripOlderImages } from "./strip-images";
+import { stripCitationsFromMessages } from "./strip-citations";
 
 // Projects the outgoing conversation for the next agent turn: the *basis* the
 // agent builds on is the working copy when the user has edited it, otherwise
 // the current design already in the thread. We patch the newest successful
 // runCadquery tool result's `code` in place of threading a separate field, then
-// strip STL and older snapshots as usual (see strip-stl.ts, strip-images.ts).
+// strip STL, older snapshots and citation markers as usual (see strip-stl.ts,
+// strip-images.ts, strip-citations.ts).
 // Pure; unit-tested in next-turn.test.ts and strip-images.test.ts.
 export function forNextTurn<M extends UIMessage>(messages: M[], workingCode: string): M[] {
   const withBasis = workingCode ? patchBasisCode(messages, workingCode) : messages;
-  return stripStlFromMessages(stripOlderImages(withBasis));
+  return stripCitationsFromMessages(stripStlFromMessages(stripOlderImages(withBasis)));
 }
 
 // Replace the code of the newest successful runCadquery tool result with the

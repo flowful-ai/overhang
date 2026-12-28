@@ -32,7 +32,7 @@ CAD worker lint, on the host with [uv](https://docs.astral.sh/uv/) (or `pipx run
 uvx ruff@0.15.20 check cad-worker
 ```
 
-`npm run eval` calls OpenRouter against a running worker and costs real tokens. It is not needed for a PR. See `evals/run.ts` for `--model`, `--case` and `--record`. Its default model (`DEFAULT_MODEL`, currently the cheapest) differs from the app default, so pass `--model` to evaluate that one.
+`npm run eval` calls OpenRouter against a running worker and costs real tokens. It is not needed for a PR. See `evals/run.ts` for `--model`, `--case` and `--record`. It runs the app's default model unless you pass `--model`.
 
 CI runs all of the above except the paid evals on every pull request.
 
