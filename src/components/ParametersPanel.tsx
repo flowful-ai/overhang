@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Sliders } from "lucide-react";
-import { parseParameters, setParameter, type Parameter } from "@/lib/parameters";
+import { keepRange, parseParameters, setParameter, type Parameter, type ParameterRange } from "@/lib/parameters";
 import RerenderButton from "./chat/RerenderButton";
 
 interface ParametersPanelProps {
@@ -122,7 +122,14 @@ function SliderRow({
   onCommit: () => void;
   disabled?: boolean;
 }) {
-  const { name, value, unit, description, min, max, step, isInteger } = param;
+  const { name, value, unit, description } = param;
+  // param's own range follows its value; the slider needs one that holds still
+  // while it is dragged. Render-time adjustment for values set in the
+  // code editor, no effect.
+  const [range, setRange] = useState<ParameterRange>(param);
+  const shownRange = keepRange(range, name, value, false);
+  if (shownRange !== range) setRange(shownRange);
+  const { min, max, step, isInteger } = shownRange;
   // Text of the number input while the user is typing, so a partial value
   // ("1" on the way to "12") isn't clamped out from under them.
   const [draft, setDraft] = useState<string | null>(null);
@@ -152,6 +159,7 @@ function SliderRow({
     if (!pendingRef.current) return;
     pendingRef.current = false;
     committedRef.current = committed;
+    setRange(r => keepRange(r, name, committed, true));
     onCommit();
   };
 
@@ -236,7 +244,7 @@ function SliderRow({
         onPointerUp={() => commitIfPending()}
         onKeyUp={() => commitIfPending()}
         onBlur={() => commitIfPending()}
-        className="w-full h-1 bg-gray-200 dark:bg-gray-700 rounded-lg appearance-none cursor-pointer accent-primary-600 disabled:opacity-50 disabled:cursor-not-allowed"
+        className="w-full h-4 cursor-pointer accent-primary-600 disabled:opacity-50 disabled:cursor-not-allowed"
       />
     </div>
   );

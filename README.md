@@ -5,17 +5,25 @@
 
 **Enclosures and brackets, designed by chat.**
 
-Describe the part you need and get a print-ready STL or 3MF in under a minute. Self-hosted, source-available, no account. Built by [Flowful.ai](https://flowful.ai).
+Describe the part you need and get a print-ready STL or 3MF in about a minute. Self-hosted, source-available, no account. Built by [Flowful.ai](https://flowful.ai).
 
-![Demo](demo.gif)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/app-dark.webp">
+  <img alt="Overhang after a follow-up prompt: the chat and generated CadQuery on the left, a Raspberry Pi 5 enclosure with ventilation slots and its parameter sliders on the right" src="docs/images/app-light.webp">
+</picture>
 
 - **Conversational CAD**: describe a part in plain English, refine it by chat, or snapshot the viewer and point at what to change.
 - **Self-correcting agent**: the model runs its CadQuery code, reads the render result and print review, and fixes its own mistakes.
 - **Live 3D preview** on a 256×256 mm build plate. Keys: `R`/`F` reset camera, `W` wireframe, `G` grid.
+- **Parameter sliders**: change a dimension and re-render without calling the model.
 - **Editable code**: the generated CadQuery Python is shown in an editor; edit and re-render.
 - **Print review**: watertight, overhang and thin-wall checks before download. Export STL or 3MF.
 
 **Stack:** Next.js 16 · React 19 · Vercel AI SDK · assistant-ui · React Three Fiber · Monaco · Tailwind v4 · FastAPI · CadQuery · OpenRouter
+
+The same session from the first prompt, with the model's working time sped up:
+
+![Screen recording: a prompt becomes a Raspberry Pi 5 enclosure, a follow-up adds ventilation slots, and a slider makes it taller](demo.gif)
 
 ## Quick start
 
@@ -29,7 +37,7 @@ git clone https://github.com/flowful-ai/overhang && cd overhang && ./setup.sh
 
 ## Models
 
-Overhang talks to OpenRouter only. The model list is `MODELS` in `src/lib/utils.ts`, and the first entry is the default: GPT-6 Luna, Sonnet 5, Gemini 3 Flash (best eval pass rate) and DeepSeek V4 Flash (cheapest, about $0.002 per design). Eval results are in `docs/evals/`; Luna has not been evaluated yet.
+Overhang talks to OpenRouter only. GPT-6 Luna is the default and a good choice for most parts: it passed all 8 eval cases at about $0.003 per design, the lowest cost of the four. Claude Sonnet 5.6 (8/8, about $0.07), Gemini Helium (about $0.15) and DeepSeek V4.1 Flash (about $0.005, less reliable) are in the dropdown too. Details are in [docs/evals](docs/evals/2026-12-28-model-refresh.md). The list is `MODELS` in `src/lib/utils.ts`; the first entry is the default.
 
 Web search for product specs is on by default for GPT-6 Luna and billed per query. Set `WEB_SEARCH=off` to disable it ([details](docs/configuration.md#web-search)).
 
@@ -43,6 +51,15 @@ Web search for product specs is on by default for GPT-6 Luna and billed per quer
 ```
 
 The LLM holds a `runCadquery` tool and decides when to call it, fix and stop. It plans the key dimensions, fit features and print orientation first, then checks each render against that plan: the worker returns a geometry report (solids, holes, lowest point, thinnest wall, steepest overhang) and, for models that take images, three shaded views. A turn is capped at 8 steps, and tools are disabled on the last one, so a turn always ends with a text reply. Printability issues go to the model classified as blocking or advisory, and to you as a card in the chat.
+
+Here it saw in its own render that a screw hole was blocked by the gusset, and moved the holes:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/bracket-dark.webp">
+  <img alt="Overhang chat where the agent notices a blocked screw hole on an L-bracket and fixes it, next to the corrected 3D model" src="docs/images/bracket-light.webp">
+</picture>
+
+Prompts to try:
 
 | Goal | Prompt |
 |------|--------|

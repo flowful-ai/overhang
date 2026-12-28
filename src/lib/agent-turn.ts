@@ -199,16 +199,20 @@ function agentStepPreparer(
 }
 
 /**
- * Claude models reason by default via OpenRouter; unbounded, the thinking can
- * consume the entire output budget and the turn ends with finish_reason
- * "length" and NO tool call (measured on claude-sonnet-5: 3/8 eval cases
- * emitted nothing). Capping the reasoning budget keeps the final answer inside
- * the output cap. OpenRouter normalizes `reasoning` across providers; other
- * models are left untouched.
+ * Claude and DeepSeek models reason by default via OpenRouter; unbounded, the
+ * thinking can consume the entire output budget and the turn ends with
+ * finish_reason "length" and NO tool call (measured on claude-sonnet-5: 3/8
+ * eval cases emitted nothing, and deepseek-v4.1-flash-1214: 2/8). Limiting the
+ * reasoning keeps the final answer inside the output cap. DeepSeek ignored a
+ * max_tokens budget (still 16k on one case), so it gets a low effort instead.
+ * Other models are left untouched.
  */
 function providerOptionsForModel(modelId: string): ProviderOptions | undefined {
   if (modelId.startsWith("anthropic/")) {
     return { openrouter: { reasoning: { max_tokens: 2048 } } };
+  }
+  if (modelId.startsWith("deepseek/deepseek-v4.1")) {
+    return { openrouter: { reasoning: { effort: "low" } } };
   }
   return undefined;
 }

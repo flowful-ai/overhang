@@ -3,10 +3,12 @@
 import React, { useEffect, useMemo, useState, useRef, useImperativeHandle, forwardRef, useCallback } from "react";
 import { Canvas, useThree } from "@react-three/fiber";
 import { OrbitControls, GizmoHelper, GizmoViewport, PerspectiveCamera } from "@react-three/drei";
+import { useTheme } from "next-themes";
 import * as THREE from "three";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { RotateCcw, Grid3X3, Boxes, AlertTriangle } from "lucide-react";
 import { base64ToBytes, BUILD_VOLUME_MM } from "@/lib/utils";
+import { effectiveInset, fitDistance } from "@/lib/viewer-framing";
 import { captureSnapshot } from "./chat/snapshot";
 
 // OrbitControls ref: we only use these members so we type them explicitly.
@@ -24,6 +26,9 @@ interface ThreeDViewerProps {
   // (a new design from the agent) but not when the same design re-renders
   // (e.g. a parameter slider), so the user's orbit isn't reset on every edit.
   frameKey?: string;
+  // Width (px) covered by an overlay on the left (the open parameters panel).
+  // The model is centered in what is left, so the panel doesn't hide it.
+  insetLeft?: number;
 }
 
 export interface ThreeDViewerRef {
@@ -76,22 +81,30 @@ function Model({ geometry, wireframe }: {
   );
 }
 
+// Plate and grid colors per theme: a light plate in dark mode is the brightest
+// thing on screen and drowns the model.
+const PLATE_COLORS = {
+  light: { plate: "#f5f5f5", minor: ["#c0c0c0", "#d8d8d8"], major: ["#8a8a8a", "#a8a8a8"] },
+  dark: { plate: "#374151", minor: ["#475569", "#3f4d61"], major: ["#7c8ba1", "#5b6b82"] },
+} as const;
+
 /**
  * Bounded build-plate grid (a fixed-size square at z=0) instead of an infinite plane.
  * Helps show scale relative to a typical 3D printer bed.
  */
-function BuildPlate({ size = BUILD_PLATE_SIZE }: { size?: number }) {
+function BuildPlate({ size = BUILD_PLATE_SIZE, dark }: { size?: number; dark: boolean }) {
+  const colors = dark ? PLATE_COLORS.dark : PLATE_COLORS.light;
   return (
     <group position={[0, 0, 0]}>
       {/* 5mm grid: legible at normal zoom, ~4x lighter than per-mm */}
       <gridHelper
-        args={[size, size / 5, "#c0c0c0", "#d8d8d8"]}
+        args={[size, size / 5, ...colors.minor]}
         rotation={[Math.PI / 2, 0, 0]}
         position={[0, 0, 0.001]}
       />
       {/* 10mm sections on top for readability */}
       <gridHelper
-        args={[size, size / 10, "#8a8a8a", "#a8a8a8"]}
+        args={[size, size / 10, ...colors.major]}
         rotation={[Math.PI / 2, 0, 0]}
         position={[0, 0, 0.002]}
       />
@@ -101,7 +114,7 @@ function BuildPlate({ size = BUILD_PLATE_SIZE }: { size?: number }) {
           gridHelper is XZ-native, three.js Y-up convention). */}
       <mesh position={[0, 0, -0.001]} receiveShadow>
         <planeGeometry args={[size, size]} />
-        <meshStandardMaterial color="#f5f5f5" roughness={1} />
+        <meshStandardMaterial color={colors.plate} roughness={1} />
       </mesh>
     </group>
   );
@@ -120,9 +133,10 @@ function fitClipping(camera: THREE.PerspectiveCamera, controls: OrbitControlsHan
   if (controls) controls.maxDistance = extent * 10;
 }
 
-function CameraController({ geometry, frameKey, controlsRef, resetRef }: {
+function CameraController({ geometry, frameKey, insetLeft, controlsRef, resetRef }: {
   geometry: THREE.BufferGeometry;
   frameKey?: string;
+  insetLeft: number;
   controlsRef: React.RefObject<OrbitControlsHandle | null>;
   resetRef: React.MutableRefObject<(() => void) | null>;
 }) {
@@ -142,15 +156,38 @@ function CameraController({ geometry, frameKey, controlsRef, resetRef }: {
     invalidate();
   }, [sphere, camera, controlsRef, invalidate]);
 
+  const inset = effectiveInset(size.width, insetLeft);
+  const fitFor = useCallback(
+    (insetPx: number) =>
+      fitDistance({ radius: sphere.radius, vFovDeg: camera.fov, freeWidth: size.width - insetPx, height: size.height }),
+    [sphere, camera, size],
+  );
+
+  // Shift the picture (not the orbit target) so the scene is centered in the
+  // area right of the overlay. Re-applied on resize: the offset is in pixels.
+  // When the overlay opens or closes, zoom to the new free area too, keeping
+  // the user's orbit, so a model framed without the panel isn't pushed out.
+  const appliedInsetRef = useRef<number | null>(null);
+  useEffect(() => {
+    const applied = appliedInsetRef.current;
+    appliedInsetRef.current = inset;
+    // Clamped again: the viewer may have become too narrow for the old inset.
+    const previous = applied === null ? inset : effectiveInset(size.width, applied);
+    if (previous !== inset && controlsRef.current) {
+      const target = controlsRef.current.target;
+      camera.position.sub(target).multiplyScalar(fitFor(inset) / fitFor(previous)).add(target);
+      controlsRef.current.update();
+    }
+    if (inset > 0 && size.height > 0) {
+      camera.setViewOffset(size.width, size.height, -inset / 2, 0, size.width, size.height);
+    } else {
+      camera.clearViewOffset();
+    }
+    invalidate();
+  }, [camera, size, inset, fitFor, controlsRef, invalidate]);
+
   const frameIso = useCallback(() => {
-    // Fit the bounding sphere in the NARROWER of the two FOVs: on a portrait
-    // (mobile) viewport the horizontal FOV is the limiting one.
-    const vFov = camera.fov * (Math.PI / 180);
-    const aspect = size.width > 0 && size.height > 0 ? size.width / size.height : 1;
-    const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
-    const fitFov = Math.min(vFov, hFov);
-    // 1.2x leaves room for the overlays (parameters, gizmo, dimensions).
-    const distance = (sphere.radius / Math.sin(fitFov / 2)) * 1.2;
+    const distance = fitFor(inset);
     const dir = new THREE.Vector3(1, 1, 1).normalize();
     camera.position.copy(sphere.center).add(dir.multiplyScalar(distance));
     camera.up.set(0, 0, 1);
@@ -162,7 +199,7 @@ function CameraController({ geometry, frameKey, controlsRef, resetRef }: {
       controlsRef.current.update();
     }
     invalidate();
-  }, [sphere, camera, size, controlsRef, invalidate]);
+  }, [sphere, camera, inset, fitFor, controlsRef, invalidate]);
 
   // Frame on the first model and whenever the design changes (frameKey), but
   // NOT when the same design re-renders: a parameter tweak must not snap the
@@ -188,15 +225,16 @@ function CameraController({ geometry, frameKey, controlsRef, resetRef }: {
 // With frameloop="demand", R3F only draws when OrbitControls fires a change
 // event. Toggling wireframe/grid from React state won't redraw on its own,
 // so this component calls invalidate() whenever the watched props change.
-function FrameInvalidator({ wireframe, showGrid, geometry }: {
-  wireframe: boolean; showGrid: boolean; geometry: THREE.BufferGeometry;
+function FrameInvalidator({ wireframe, showGrid, dark, geometry }: {
+  wireframe: boolean; showGrid: boolean; dark: boolean; geometry: THREE.BufferGeometry;
 }) {
   const invalidate = useThree(s => s.invalidate);
-  useEffect(() => { invalidate(); }, [invalidate, wireframe, showGrid, geometry]);
+  useEffect(() => { invalidate(); }, [invalidate, wireframe, showGrid, dark, geometry]);
   return null;
 }
 
-const ThreeDViewer = forwardRef<ThreeDViewerRef, ThreeDViewerProps>(({ stlBase64, frameKey }, ref) => {
+const ThreeDViewer = forwardRef<ThreeDViewerRef, ThreeDViewerProps>(({ stlBase64, frameKey, insetLeft = 0 }, ref) => {
+  const dark = useTheme().resolvedTheme === "dark";
   const [wireframe, setWireframe] = useState(false);
   const [showGrid, setShowGrid] = useState(true);
   const glRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -221,7 +259,8 @@ const ThreeDViewer = forwardRef<ThreeDViewerRef, ThreeDViewerProps>(({ stlBase64
     takeSnapshot: () => {
       if (glRef.current) {
         // Downscaled JPEG: a full-resolution PNG is megabytes per turn.
-        return captureSnapshot(glRef.current.domElement);
+        const canvas = glRef.current.domElement;
+        return captureSnapshot(canvas, { cropLeft: effectiveInset(canvas.clientWidth, insetLeft), dark });
       }
       return null;
     },
@@ -257,7 +296,7 @@ const ThreeDViewer = forwardRef<ThreeDViewerRef, ThreeDViewerProps>(({ stlBase64
   }, []);
 
   return (
-    <div className="h-full w-full bg-gray-50 dark:bg-gray-900 rounded-lg overflow-hidden relative">
+    <div className="@container h-full w-full bg-gray-50 dark:bg-gray-900 rounded-lg overflow-hidden relative">
       <Canvas
         shadows="percentage"
         frameloop="demand"
@@ -266,11 +305,12 @@ const ThreeDViewer = forwardRef<ThreeDViewerRef, ThreeDViewerProps>(({ stlBase64
       >
         <PerspectiveCamera makeDefault up={[0, 0, 1]} position={[100, 100, 100]} fov={50} />
         <group dispose={null}>
-          <FrameInvalidator wireframe={wireframe} showGrid={showGrid} geometry={geometry} />
+          <FrameInvalidator wireframe={wireframe} showGrid={showGrid} dark={dark} geometry={geometry} />
           <Model geometry={geometry} wireframe={wireframe} />
           <CameraController
             geometry={geometry}
             frameKey={frameKey}
+            insetLeft={insetLeft}
             controlsRef={controlsRef}
             resetRef={resetCameraRef}
           />
@@ -288,7 +328,7 @@ const ThreeDViewer = forwardRef<ThreeDViewerRef, ThreeDViewerProps>(({ stlBase64
             shadow-mapSize-height={1024}
           />
           <directionalLight position={[-80, 60, 40]} intensity={0.35} />
-          {showGrid && <BuildPlate />}
+          {showGrid && <BuildPlate dark={dark} />}
           {/* Margin pushes the gizmo below the floating Snapshot/Export buttons (~56px tall + spacing). */}
           <GizmoHelper alignment="top-right" margin={[56, 116]}>
             <GizmoViewport axisColors={["#ef4444", "#22c55e", "#3b82f6"]} labelColor="white" />
@@ -314,9 +354,9 @@ const ThreeDViewer = forwardRef<ThreeDViewerRef, ThreeDViewerProps>(({ stlBase64
 
       {/* Controls hint - stays visible once a model is available. Hidden on
           touch devices (none of the mouse/keyboard hints apply) and on
-          viewports too narrow to fit it without colliding with the
-          dimensions box (UX audit #11, #13). */}
-      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 hidden sm:[@media(hover:hover)_and_(pointer:fine)]:flex items-center gap-3 bg-white/80 dark:bg-gray-900/80 backdrop-blur-sm rounded-lg px-3 py-1.5 text-[11px] text-gray-500 dark:text-gray-400 border border-gray-200 dark:border-gray-800 shadow-sm select-none whitespace-nowrap">
+          viewers (container width, the chat pane is resizable) too narrow to
+          fit it without colliding with the dimensions box (UX audit #11, #13). */}
+      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 hidden @min-[54rem]:[@media(hover:hover)_and_(pointer:fine)]:flex items-center gap-3 bg-white/80 dark:bg-gray-900/80 backdrop-blur-sm rounded-lg px-3 py-1.5 text-[11px] text-gray-500 dark:text-gray-400 border border-gray-200 dark:border-gray-800 shadow-sm select-none whitespace-nowrap">
         <span><kbd className="font-mono text-gray-700 dark:text-gray-200">Drag</kbd> rotate</span>
         <span className="text-gray-300 dark:text-gray-600">•</span>
         <span><kbd className="font-mono text-gray-700 dark:text-gray-200">Right-drag</kbd> pan</span>

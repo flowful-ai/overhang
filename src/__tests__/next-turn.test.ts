@@ -34,6 +34,13 @@ const partOf = (m: UIMessage) =>
   };
 
 describe("forNextTurn", () => {
+  it("removes citation markers from assistant text only", () => {
+    const marked = "Drawing \uE200cite\uE202turn0view0\uE201.";
+    const assistant = { id: "a1", role: "assistant", parts: [{ type: "text", text: marked }] } as unknown as UIMessage;
+    const out = forNextTurn([userMsg("u1", marked), assistant], "");
+    expect(out.map((m) => (m.parts[0] as { text: string }).text)).toEqual([marked, "Drawing."]);
+  });
+
   it("patches the latest successful tool code with a modified working copy", () => {
     const out = forNextTurn([userMsg("u1", "make a box"), toolMsg("a1", "BOX_ORIGINAL")], "BOX_EDITED");
     expect(partOf(out[1]).code).toBe("BOX_EDITED");

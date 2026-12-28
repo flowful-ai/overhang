@@ -155,9 +155,9 @@ describe("runAgentTurn", () => {
   });
 
   it.each([
-    ["anthropic/claude-sonnet-5", { openrouter: { reasoning: { max_tokens: 2048 } } }],
-    ["deepseek/deepseek-v4-flash", undefined],
-    ["google/gemini-3-flash-preview", undefined],
+    ["anthropic/claude-sonnet-5.6", { openrouter: { reasoning: { max_tokens: 2048 } } }],
+    ["deepseek/deepseek-v4.1-flash-1214", { openrouter: { reasoning: { effort: "low" } } }],
+    ["google/gemini-helium", undefined],
   ])("applies the provider options for %s from the model id", async (modelId, expected) => {
     const doStream = scripted([textStep()]);
     const stream = await startedTurn({
@@ -173,9 +173,9 @@ describe("runAgentTurn", () => {
 
   it.each([
     ["openai/gpt-6-luna", undefined],
-    ["anthropic/claude-sonnet-5", undefined],
-    ["google/gemini-3-flash-preview", 0.2],
-    ["deepseek/deepseek-v4-flash", 0.2],
+    ["anthropic/claude-sonnet-5.6", undefined],
+    ["google/gemini-helium", 0.2],
+    ["deepseek/deepseek-v4.1-flash-1214", 0.2],
   ])("sends temperature to %s only when the model supports it", async (modelId, expected) => {
     const doStream = scripted([textStep()]);
     const stream = await startedTurn({
@@ -390,7 +390,7 @@ describe("runAgentTurn", () => {
       // render, render again, then text: images after each render step only.
       const doStream = scripted([toolStep("c1"), toolStep("c2"), textStep()]);
       const stream = await startedTurn({
-        model: new MockLanguageModelV4({ modelId: "anthropic/claude-sonnet-5", doStream }),
+        model: new MockLanguageModelV4({ modelId: "anthropic/claude-sonnet-5.6", doStream }),
         prompt: "make a cube",
         worker: fakeWorker({ render: withViews }),
         requestId: "views",
@@ -417,7 +417,7 @@ describe("runAgentTurn", () => {
       withViews.mockClear();
       const doStream = scripted([toolStep("c1"), textStep()]);
       const stream = await startedTurn({
-        model: new MockLanguageModelV4({ modelId: "deepseek/deepseek-v4-flash", doStream }),
+        model: new MockLanguageModelV4({ modelId: "example/text-only", doStream }),
         prompt: "make a cube",
         worker: fakeWorker({ render: withViews }),
         requestId: "no-views",
@@ -457,7 +457,7 @@ describe("runAgentTurn", () => {
       );
       try {
         const stream = await startedTurn({
-          model: openRouterModel("anthropic/claude-sonnet-5", "test-key"),
+          model: openRouterModel("anthropic/claude-sonnet-5.6", "test-key"),
           prompt: "make a cube",
           worker: fakeWorker({ render: withViews }),
           requestId: "views-http",
@@ -485,7 +485,7 @@ describe("runAgentTurn", () => {
       });
       const doStream = scripted([toolStep("c1"), textStep()]);
       const stream = await startedTurn({
-        model: new MockLanguageModelV4({ modelId: "anthropic/claude-sonnet-5", doStream }),
+        model: new MockLanguageModelV4({ modelId: "anthropic/claude-sonnet-5.6", doStream }),
         prompt: "make a cube",
         worker: fakeWorker({ render: failing }),
         requestId: "views-fail",
@@ -780,7 +780,7 @@ describe("openRouterModel", () => {
     });
     vi.stubGlobal("fetch", fetchStub);
     try {
-      const model = openRouterModel("deepseek/deepseek-v4-flash", "test-key");
+      const model = openRouterModel("deepseek/deepseek-v4.1-flash-1214", "test-key");
       const { stream } = await model.doStream({
         prompt: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
       });
@@ -794,7 +794,7 @@ describe("openRouterModel", () => {
   });
 
   it("refuses to build a model without an API key", () => {
-    expect(() => openRouterModel("deepseek/deepseek-v4-flash", undefined)).toThrow(
+    expect(() => openRouterModel("deepseek/deepseek-v4.1-flash-1214", undefined)).toThrow(
       "OPENROUTER_API_KEY is not configured",
     );
   });
